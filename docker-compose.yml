@@ -1,0 +1,57 @@
+services:
+    
+  Databse-postgres:
+    container_name: Postgres-air-quality
+    image: postgres:17
+    restart: always
+    command:
+      - postgres
+      - -c
+      - max_connections=1000
+      - -c
+      - listen_addresses=*
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: mydatabase
+    volumes:
+      - ./data/postgres-air-quality:/var/lib/postgresql/data
+    networks:
+      - etl-network
+    expose:
+      - "5432:5432"
+
+  ETL:
+    container_name: ETL-air-quality
+    image: python:3
+    working_dir: /usr/src/app
+    #restart: always
+    depends_on:
+      - Databse-postgres
+    volumes:
+    #- ./data/etl-air-quality:/home/data
+      - ./ETL-air-quality:/usr/src/app
+    command: sh -c "pip install --no-cache-dir -r /usr/src/app/requirements.txt
+        && python -u main.py"
+    networks:
+      - etl-network
+
+  Service-web:
+    container_name: Web-air-quality
+    image: python:3
+    depends_on:
+      - Databse-postgres
+      - ETL
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/web-air-quality:/home/data
+    networks:
+      - etl-network
+    expose:
+      - "8080"
+
+networks:
+  etl-network:
+    name: etl-network
+    driver: bridge
