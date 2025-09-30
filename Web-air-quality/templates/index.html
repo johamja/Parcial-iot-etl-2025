@@ -98,7 +98,7 @@
 
     .bottom-right {
       position: absolute;
-      width: 400px;
+      width: 580px;
       left: 10px;
       bottom: 10px;
       z-index: 1000;
@@ -108,6 +108,15 @@
         background-color: #fff;
         border-radius: 8px;
       }
+
+      h2, h3 {
+        margin: 8px;
+      }
+
+      .desc {
+        font-size: 14px;
+      }
+
     }
 
     .small {
@@ -133,6 +142,32 @@
       font-size: 12px;
       box-shadow: 0 2px 6px rgba(0,0,0,0.15);
     }
+
+    /* Paneles desplegables */
+    details.collapsible {
+      border: 1px solid #eee;
+      border-radius: 6px;
+      background: #fafafa;
+      margin-top: 10px;
+    }
+    details.collapsible summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      font-weight: 600;
+    }
+    details.collapsible summary::-webkit-details-marker { display: none; }
+    details.collapsible .chev {
+      display: inline-block;
+      transition: transform .2s ease;
+      font-size: 14px;
+      color: #444;
+    }
+    details.collapsible[open] .chev { transform: rotate(90deg); }
+    details.collapsible .content { padding: 4px 10px 10px 26px; }
   </style>
 </head>
 
@@ -153,7 +188,7 @@
   </div>
 
   <div class="banner" id="aqiBanner">
-    <div style="font-weight:700">Escala ICA (PM2.5)</div>
+    <div style="font-weight:700">Escala ICA (0–500)</div>
     <div class="legend" id="legend"></div>
   </div>
 
@@ -161,6 +196,44 @@
     <div class="banner-info">
       <div class="title"><h2>¿Qué es el ICA?</h2></div>
       <div class="desc">El Índice de Calidad del Aire (ICA) traduce concentraciones de PM2.5 a una escala de 0–500 para indicar impacto en salud. Valores más altos implican mayor riesgo.</div>
+
+      <details class="collapsible">
+        <summary><span class="chev">▶</span> Consecuencias para la salud</summary>
+        <div class="content">
+          <ul class="small" style="margin-top:4px; color:#444; line-height:1.4;">
+            <li><strong>0–50 (Bueno):</strong> Riesgo mínimo; actividades normales.</li>
+            <li><strong>51–100 (Moderado):</strong> Personas muy sensibles pueden tener síntomas leves (ojos/ garganta); considerar reducir esfuerzos intensos al aire libre.</li>
+            <li><strong>101–150 (Insalubre para grupos sensibles):</strong> Adultos mayores, niños, embarazadas y personas con asma o cardiopatías deberían limitar actividad prolongada o intensa al aire libre.</li>
+            <li><strong>151–200 (Insalubre):</strong> Toda la población puede presentar efectos; grupos sensibles con síntomas más serios (tos, dificultad para respirar); reducir o evitar esfuerzos al aire libre.</li>
+            <li><strong>201–300 (Muy insalubre):</strong> Advertencias de salud; se recomienda evitar actividades al aire libre, especialmente grupos sensibles.</li>
+            <li><strong>301–500 (Peligroso):</strong> Riesgo grave para la salud; permanecer en interiores, cerrar ventanas y considerar purificación de aire.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="collapsible">
+        <summary><span class="chev">▶</span> ¿Cómo usar este mapa?</summary>
+        <div class="content">
+          <ol class="small" style="margin-top:4px; color:#444; line-height:1.4; padding-left:18px;">
+            <li>Usa la barra de tiempo para desplazarte por las horas disponibles. El reloj muestra la fecha y hora seleccionadas.</li>
+            <li>Pulsa <em>Reproducir</em> para animar la evolución temporal. <em>Reiniciar</em> vuelve al primer instante.</li>
+            <li>El color de cada punto indica la categoría ICA. Consulta la <strong>leyenda</strong> (arriba a la derecha) para los rangos.</li>
+            <li>Haz clic en un marcador para ver detalles: estación, municipio, PM2.5 e ICA con su categoría.</li>
+            <li>Las etiquetas encima de los puntos muestran el valor de ICA rápidamente.</li>
+            <li>Si un punto aparece como “N/A”, no hay dato válido para esa hora.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="collapsible">
+        <summary><span class="chev">▶</span> Aprende más sobre el ICA</summary>
+        <div class="content">
+          <div class="small" style="color:#444;">
+            Consulta la guía oficial del <a href="https://www.epa.gov/air-quality-index" target="_blank" rel="noopener noreferrer">Air Quality Index (EPA, en inglés)</a> o la
+            <a href="https://es.wikipedia.org/wiki/%C3%8Dndice_de_calidad_del_aire" target="_blank" rel="noopener noreferrer">entrada de Wikipedia (en español)</a> para entender la tabla y sus rangos.
+          </div>
+        </div>
+      </details>
     </div>
     <div class="small" style="margin-top:8px; text-align:right;">Fuente: API pública • Ejemplo interactivo</div>
   </div>
@@ -220,19 +293,19 @@
     // --- UI legend ---
     const legendEl = document.getElementById('legend');
     const categories = [
-      { name: 'Bueno', range: '0–12 µg/m³' },
-      { name: 'Moderado', range: '12,1–35,4' },
-      { name: 'Insalubre para grupos sensibles', range: '35,5–55,4' },
-      { name: 'Insalubre', range: '55,5–150,4' },
-      { name: 'Muy insalubre', range: '150,5–250,4' },
-      { name: 'Peligroso', range: '250,5+' }
+      { name: 'Bueno', range: '0–50' },
+      { name: 'Moderado', range: '51–100' },
+      { name: 'Insalubre para grupos sensibles', range: '101–150' },
+      { name: 'Insalubre', range: '151–200' },
+      { name: 'Muy insalubre', range: '201–300' },
+      { name: 'Peligroso', range: '301–500' }
     ];
     legendEl.innerHTML = categories.map(c => `
       <div class="item">
         <div class="color" style="background:${categoryColors[c.name]}">${categoryEmoji[c.name] || ''}</div>
         <div>
           <strong>${c.name}</strong>
-          <div class="small">${c.range}</div>
+          <div class="small">ICA: ${c.range}</div>
         </div>
       </div>`).join('');
 
