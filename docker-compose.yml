@@ -11,14 +11,16 @@ services:
       - -c
       - listen_addresses=*
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin123
+      POSTGRES_USER: admin2412
+      POSTGRES_PASSWORD: admin123p
       POSTGRES_DB: mydatabase
     volumes:
       - ./data/postgres-air-quality:/var/lib/postgresql/data
     networks:
       - etl-network
     expose:
+      - "5432:5432"
+    ports:
       - "5432:5432"
 
   ETL:
@@ -29,7 +31,6 @@ services:
     depends_on:
       - Databse-postgres
     volumes:
-    #- ./data/etl-air-quality:/home/data
       - ./ETL-air-quality:/usr/src/app
     command: sh -c "pip install --no-cache-dir -r /usr/src/app/requirements.txt
         && python -u main.py"
@@ -45,7 +46,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./data/web-air-quality:/home/data
+      - ./Web-air-quality:/usr/src/app
     networks:
       - etl-network
     expose:
