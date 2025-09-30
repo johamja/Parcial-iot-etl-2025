@@ -3,8 +3,14 @@ import time
 import threading
 import psycopg2
 import json
+import os
 from datetime import datetime
-from repository_local import delete_all_data_from_table, ensure_data_table_exists, ensure_transformed_data_table_exists, save_sensor_data
+from repository_local import (
+    delete_all_data_from_table,
+    ensure_data_table_exists,
+    ensure_transformed_data_table_exists,
+    save_sensor_data,
+)
 from transformations import transformations_data
 from load import load_data
 
@@ -18,17 +24,12 @@ url_sensors = (
 )
 url_data_sensor = "https://geoportal.siata.gov.co/fastgeoapi/geodata/geographJson/1/pm25/"  # Adicionar el codigo del sensor
 
-
-conn = psycopg2.connect(
-    dbname="mydatabase",
-    user="admin2412",
-    password="admin123p",
-    host="Postgres-air-quality",
-    port="5432"
-)
-
 print("\n\n\nIniciando ETL...")
 
+# Crear el archivo vacío de la base de datos en la ruta /usr/src/app si no existe
+db_file_path = "/usr/src/app/" + db_path_local
+if not os.path.exists(db_file_path):
+    open(db_file_path, "w").close()
 
 # Creamos la tabla para los datos de los sensores
 print("Verificando la tabla de datos")
@@ -41,10 +42,21 @@ ensure_transformed_data_table_exists(tabla_name_transformed, db_path_local)
 
 def run_transform_and_load():
     try:
-        satus = transformations_data(db_path_local, tabla_name_cache, tabla_name_transformed)
+        # Crear una conexión con la base de datos
+        conn = psycopg2.connect(
+            dbname="mydatabase",
+            user="admin2412",
+            password="admin123p",
+            host="Postgres-air-quality",
+            port="5432",
+        )
+
+        satus = transformations_data(
+            db_path_local, tabla_name_cache, tabla_name_transformed
+        )
         satus = load_data(db_path_local, tabla_name_transformed, tabla_name_load, conn)
 
-        if (satus): 
+        if satus:
             # Eliminar los datos en crudo de la cache
             delete_all_data_from_table(db_path_local, tabla_name_cache)
 
@@ -52,6 +64,9 @@ def run_transform_and_load():
             delete_all_data_from_table(db_path_local, tabla_name_transformed)
 
             print("Se elimino la cache de datos")
+
+        # Cerrar la conexión
+        conn.close()
 
     except Exception as e:
         print("Error en la transformación y carga :", e)
@@ -107,4 +122,3 @@ while True:
 
     except Exception as e:
         print("Error en la extracción:", e, flush=True)
-

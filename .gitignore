@@ -1,1 +1,3 @@
 /data
+/ETL-air-quality/__pycache__
+/ETL-air-quality/database.db
