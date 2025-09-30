@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mapa interactivo PM2.5 — Medellín</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    html,
+    body,
+    #map {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+
+    .ui-top {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      width: 560px; /* ancho contenedor para igualar paneles internos */
+    }
+
+    .legend .item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 15px;
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+
+    .legend .color {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+    }
+
+    .timeline {
+      width: 520px;
+      display: flex;
+      gap: 10px;
+      align-items: center
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+      align-items: center
+    }
+
+    .play {
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #ddd;
+      background: #f7f7f7
+    }
+
+    .banner {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      z-index: 1000;
+      background: rgba(0, 0, 0, 0.75);
+      color: white;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 16px
+    }
+
+    /* Panel de leyenda a la izquierda (mismo ancho que timeline) */
+    .aqi-left {
+      background: #fff;
+      border: 1px solid #eaeaea;
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+      width: 520px; /* igual que .timeline */
+      margin-top: 10px;
+    }
+
+    .bottom-right {
+      position: absolute;
+      width: 400px;
+      left: 10px;
+      bottom: 10px;
+      z-index: 1000;
+
+      .banner-info {
+        padding: 20px;
+        background-color: #fff;
+        border-radius: 8px;
+      }
+    }
+
+    .small {
+      font-size: 12px;
+      color: #e7e7e7
+    }
+
+    #timeLabel {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    #timeLabel .date-big { font-size: 22px; font-weight: 700; }
+    #timeLabel .time-small { font-size: 15px; font-weight: 500; opacity: 0.9; }
+
+    /* Estilo para etiquetas permanentes de marcadores */
+    .marker-label {
+      background: rgba(255,255,255,0.95);
+      color: #111;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 12px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <div class="ui-top">
+    <div style="font-size: 30px;"><strong>Mapa de la calidad del aire — Medellín</strong></div>
+    <div class="timeline">
+      <input id="timeSlider" type="range" min="0" max="0" value="0" step="1" list="timeTicks" style="width:360px" />
+      <datalist id="timeTicks"></datalist>
+      <div id="timeLabel" style="min-width:160px;"></div>
+    </div>
+    <div class="controls">
+      <button id="playBtn" class="play">▶️ Reproducir</button>
+      <button id="resetBtn" class="play">🔁 Reiniciar</button>
+    </div>
+  </div>
+
+  <div class="banner" id="aqiBanner">
+    <div style="font-weight:700">Escala ICA (PM2.5)</div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="bottom-right">
+    <div class="banner-info">
+      <div class="title"><h2>¿Qué es el ICA?</h2></div>
+      <div class="desc">El Índice de Calidad del Aire (ICA) traduce concentraciones de PM2.5 a una escala de 0–500 para indicar impacto en salud. Valores más altos implican mayor riesgo.</div>
+    </div>
+    <div class="small" style="margin-top:8px; text-align:right;">Fuente: API pública • Ejemplo interactivo</div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    // --- AQI utils ---
+    function pm25ToAQI(pm) {
+      const bps = [
+        { Clow: 0.0, Chigh: 12.0, Ilow: 0, Ihigh: 50 },
+        { Clow: 12.1, Chigh: 35.4, Ilow: 51, Ihigh: 100 },
+        { Clow: 35.5, Chigh: 55.4, Ilow: 101, Ihigh: 150 },
+        { Clow: 55.5, Chigh: 150.4, Ilow: 151, Ihigh: 200 },
+        { Clow: 150.5, Chigh: 250.4, Ilow: 201, Ihigh: 300 },
+        { Clow: 250.5, Chigh: 350.4, Ilow: 301, Ihigh: 400 },
+        { Clow: 350.5, Chigh: 500.4, Ilow: 401, Ihigh: 500 }
+      ];
+      const c = Number(pm);
+      if (isNaN(c)) return { aqi: null, cat: 'Sin dato' };
+      for (const bp of bps) {
+        if (c >= bp.Clow && c <= bp.Chigh) {
+          const aqi = Math.round(((bp.Ihigh - bp.Ilow) / (bp.Chigh - bp.Clow)) * (c - bp.Clow) + bp.Ilow);
+          return { aqi, cat: aqiCategory(aqi) };
+        }
+      }
+      const top = bps[bps.length - 1];
+      const aqi = Math.round(((top.Ihigh - top.Ilow) / (top.Chigh - top.Clow)) * (Math.min(c, 500) - top.Clow) + top.Ilow);
+      return { aqi, cat: aqiCategory(aqi) };
+    }
+    function aqiCategory(aqi) {
+      if (aqi === null) return 'Sin dato';
+      if (aqi <= 50) return 'Bueno';
+      if (aqi <= 100) return 'Moderado';
+      if (aqi <= 150) return 'Insalubre para grupos sensibles';
+      if (aqi <= 200) return 'Insalubre';
+      if (aqi <= 300) return 'Muy insalubre';
+      return 'Peligroso';
+    }
+    const categoryColors = {
+      'Bueno': '#00e400', 'Moderado': '#ffff00', 'Insalubre para grupos sensibles': '#ff7e00', 'Insalubre': '#ff0000', 'Muy insalubre': '#8f3f97', 'Peligroso': '#7e0023', 'Sin dato': '#999999'
+    };
+    const categoryEmoji = {
+      'Bueno': '😊',
+      'Moderado': '😐',
+      'Insalubre para grupos sensibles': '⚠️',
+      'Insalubre': '🚫',
+      'Muy insalubre': '☣️',
+      'Peligroso': '☠️',
+      'Sin dato': '❓'
+    };
+
+    // --- Mapa ---
+    const map = L.map('map').setView([6.244203, -75.581211], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+    let markersLayer = L.layerGroup().addTo(map);
+
+    // --- UI legend ---
+    const legendEl = document.getElementById('legend');
+    const categories = [
+      { name: 'Bueno', range: '0–12 µg/m³' },
+      { name: 'Moderado', range: '12,1–35,4' },
+      { name: 'Insalubre para grupos sensibles', range: '35,5–55,4' },
+      { name: 'Insalubre', range: '55,5–150,4' },
+      { name: 'Muy insalubre', range: '150,5–250,4' },
+      { name: 'Peligroso', range: '250,5+' }
+    ];
+    legendEl.innerHTML = categories.map(c => `
+      <div class="item">
+        <div class="color" style="background:${categoryColors[c.name]}">${categoryEmoji[c.name] || ''}</div>
+        <div>
+          <strong>${c.name}</strong>
+          <div class="small">${c.range}</div>
+        </div>
+      </div>`).join('');
+
+    // --- Data handling ---
+    let allRows = [];
+    let times = [];
+  const slider = document.getElementById('timeSlider');
+    const timeLabel = document.getElementById('timeLabel');
+  const timeTicks = document.getElementById('timeTicks');
+    const playBtn = document.getElementById('playBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    let playInterval = null;
+
+    function parseHoraFin(val) {
+      if (!val) return null;
+      if (val instanceof Date) return isNaN(val) ? null : val;
+      if (typeof val === 'number') {
+        const d = new Date(val);
+        return isNaN(d) ? null : d;
+      }
+      if (typeof val === 'string') {
+        const candidates = [val, val.replace(' ', 'T'), val.replace(' ', 'T') + 'Z'];
+        for (const c of candidates) {
+          const d = new Date(c);
+          if (!isNaN(d)) return d;
+        }
+      }
+      return null;
+    }
+
+    function loadData(rows) {
+      allRows = rows.map(r => {
+        const lon = parseFloat(r.Longitude);
+        const lat = parseFloat(r.Latitude);
+        const hora = parseHoraFin(r.HoraFin);
+        return { NombreEstacion: r.NombreEstacion, Municipio: r.Municipio, Codigo: r.Codigo, Longitude: lon, Latitude: lat, HoraFin: hora, PM25: r.PM25 };
+      }).filter(r => !isNaN(r.Longitude) && !isNaN(r.Latitude));
+
+      const tset = Array.from(new Set(allRows.map(r => r.HoraFin ? r.HoraFin.toISOString() : null).filter(Boolean)));
+      times = tset.sort();
+      if (times.length === 0) times = [new Date().toISOString()];
+      slider.min = 0; slider.max = times.length - 1; slider.value = 0; slider.step = 1;
+
+      // Crear marcas (ticks) por cada tiempo con la hora HH:MM
+      timeTicks.innerHTML = times.map((iso, i) => {
+        const d = new Date(iso);
+        const hh = d.getHours().toString().padStart(2, '0');
+        const mm = d.getMinutes().toString().padStart(2, '0');
+        return `<option value="${i}" label="${hh}:${mm}"></option>`;
+      }).join('');
+      updateTimeLabelAndMap(0);
+    }
+
+    function updateTimeLabelAndMap(idx) {
+      const iso = times[Math.max(0, Math.min(times.length - 1, idx))];
+      const date = new Date(iso);
+      if (isNaN(date)) {
+        timeLabel.textContent = 'Sin fecha';
+      } else {
+        const fecha = date.toLocaleDateString('es-CO', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+        const hora = date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+        timeLabel.innerHTML = `<div class="date-big">${fecha}</div><div class="time-small">${hora}</div>`;
+      }
+      const filtered = allRows.filter(r => r.HoraFin && r.HoraFin.toISOString() === iso);
+      renderMarkers(filtered.length ? filtered : allRows);
+    }
+
+    function renderMarkers(rows) {
+      markersLayer.clearLayers();
+      rows.forEach(r => {
+        const { aqi, cat } = pm25ToAQI(Number(r.PM25));
+        const color = categoryColors[cat] || '#444';
+        const emoji = categoryEmoji[cat] || '';
+        const marker = L.circleMarker([r.Latitude, r.Longitude], {
+          radius: 9,
+          fillColor: color,
+          color: '#222',
+          weight: 1,
+          fillOpacity: 0.9
+        }).addTo(markersLayer);
+
+        // Popup al clic: mostrar detalles (Nombre de estación, Municipio, PM2.5 e ICA)
+        marker.bindPopup(`
+          <strong>${r.NombreEstacion}</strong><br>
+          ${r.Municipio}<br>
+          PM2.5: ${r.PM25}<br>
+          ICA: ${aqi ?? 'N/A'} (${cat}) ${emoji}
+        `);
+
+        // Etiqueta permanente con estación e ICA
+        marker.bindTooltip(
+          `ICA: ${aqi ?? 'N/A'} ${emoji}`,
+          { permanent: true, direction: 'top', offset: [0, -10], className: 'marker-label' }
+        );
+      });
+    }
+
+    slider.addEventListener('input', e => updateTimeLabelAndMap(Number(e.target.value)));
+    playBtn.addEventListener('click', () => {
+      if (playInterval) { clearInterval(playInterval); playInterval = null; playBtn.textContent = '▶️ Reproducir'; return; }
+      playBtn.textContent = '⏸️ Pausar';
+      playInterval = setInterval(() => { let v = Number(slider.value); v++; if (v > Number(slider.max)) v = 0; slider.value = v; updateTimeLabelAndMap(v); }, 900);
+    });
+    resetBtn.addEventListener('click', () => { if (playInterval) { clearInterval(playInterval); playInterval = null; playBtn.textContent = '▶️ Reproducir'; } slider.value = 0; updateTimeLabelAndMap(0); });
+
+    // --- Fetch datos JSON desde API ---
+    async function fetchData() {
+      try {
+        const url = "/api/pm25"; // ajusta aquí tu URL
+        const res = await fetch(url);
+        const data = await res.json();
+        // asume que viene en array de objetos con las claves esperadas
+        loadData(data);
+      } catch (err) { console.error(err); alert('Error cargando datos de la API'); }
+    }
+    fetchData();
+  </script>
+</body>
+
+</html>

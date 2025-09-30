@@ -27,6 +27,7 @@ url_data_sensor = "https://geoportal.siata.gov.co/fastgeoapi/geodata/geographJso
 print("\n\n\nIniciando ETL...")
 
 # Crear el archivo vacío de la base de datos en la ruta /usr/src/app si no existe
+print("Creando la base de datos local")
 db_file_path = "/usr/src/app/" + db_path_local
 if not os.path.exists(db_file_path):
     open(db_file_path, "w").close()

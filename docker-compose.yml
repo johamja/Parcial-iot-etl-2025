@@ -20,8 +20,8 @@ services:
       - etl-network
     expose:
       - "5432:5432"
-    ports:
-      - "5432:5432"
+    #ports:
+    #  - "5432:5432"
 
   ETL:
     container_name: ETL-air-quality
@@ -40,13 +40,22 @@ services:
   Service-web:
     container_name: Web-air-quality
     image: python:3
+    working_dir: /usr/src/app
     depends_on:
       - Databse-postgres
       - ETL
+    environment:
+      DB_HOST: Postgres-air-quality
+      DB_NAME: mydatabase
+      DB_USER: admin2412
+      DB_PASS: admin123p
+      DB_PORT: "5432"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     volumes:
       - ./Web-air-quality:/usr/src/app
+    command: sh -c "pip install --no-cache-dir -r /usr/src/app/requirements.txt
+        && python -u main.py"
     networks:
       - etl-network
     expose:
