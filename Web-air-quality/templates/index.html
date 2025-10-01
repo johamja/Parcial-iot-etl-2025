@@ -285,6 +285,130 @@
       'Sin dato': '❓'
     };
 
+    // --- Heatmap globals ---
+    let heatCanvas = null;
+    let currentHeatRows = [];
+
+    function aqiToColor(aqi) {
+      const cat = aqiCategory(aqi);
+      return categoryColors[cat] || '#444';
+    }
+
+    // IDW interpolation
+    function idw(lat, lng, sensors, power = 2, epsilon = 1e-6) {
+      let num = 0, den = 0;
+      for (const s of sensors) {
+        const dlat = lat - s.lat;
+        const dlng = lng - s.lng;
+        const dist2 = dlat * dlat + dlng * dlng;
+        if (dist2 < epsilon) return s.aqi; // evita división por 0
+        const w = 1 / Math.pow(dist2, power / 2);
+        num += w * s.aqi;
+        den += w;
+      }
+      return den === 0 ? null : num / den;
+    }
+
+    // Convex hull (monotone chain) sobre lng/lat
+    function cross(o, a, b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+    function convexHull(points) {
+      if (points.length < 3) return points;
+      const pts = points.map(p => ({ x: p.lng, y: p.lat })).sort((p, q) => p.x === q.x ? p.y - q.y : p.x - q.x);
+      const lower = [];
+      for (const p of pts) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+        lower.push(p);
+      }
+      const upper = [];
+      for (let i = pts.length - 1; i >= 0; i--) {
+        const p = pts[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+        upper.push(p);
+      }
+      upper.pop(); lower.pop();
+      const hull = lower.concat(upper);
+      return hull.map(p => ({ lat: p.y, lng: p.x }));
+    }
+
+    // Punto en polígono (ray casting) con [{lat,lng}]
+    function pointInPolygon(lat, lng, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].lng, yi = poly[i].lat;
+        const xj = poly[j].lng, yj = poly[j].lat;
+        const intersect = ((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function clearHeatCanvas() {
+      if (heatCanvas && heatCanvas.parentNode) {
+        heatCanvas.parentNode.removeChild(heatCanvas);
+      }
+      heatCanvas = null;
+    }
+
+    function renderHeatLayer(rows) {
+      currentHeatRows = rows;
+      clearHeatCanvas();
+      if (!rows || rows.length < 3) return; // se necesitan al menos 3 sensores
+
+      // Preparar sensores con AQI válido
+      const sensors = rows.map(r => ({ lat: r.Latitude, lng: r.Longitude, aqi: pm25ToAQI(Number(r.PM25)).aqi }))
+        .filter(s => !isNaN(s.lat) && !isNaN(s.lng) && s.aqi !== null);
+      if (sensors.length < 3) return;
+
+      // Polígono de contorno: convex hull
+      const hull = convexHull(sensors);
+      if (!hull || hull.length < 3) return;
+
+      // Bounding box del hull
+      let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+      for (const p of hull) { if (p.lat < minLat) minLat = p.lat; if (p.lat > maxLat) maxLat = p.lat; if (p.lng < minLng) minLng = p.lng; if (p.lng > maxLng) maxLng = p.lng; }
+
+      // Crear canvas en overlay pane
+      const size = map.getSize();
+      const pane = map.getPanes().overlayPane;
+      const c = document.createElement('canvas');
+      c.width = size.x; c.height = size.y;
+      c.style.position = 'absolute'; c.style.top = '0'; c.style.left = '0';
+      pane.appendChild(c);
+      heatCanvas = c;
+      const ctx = c.getContext('2d');
+
+      // Malla cuadrada
+      const gridN = 60; // resolución (ajustable)
+      const dLat = (maxLat - minLat) / gridN;
+      const dLng = (maxLng - minLng) / gridN;
+
+      // Calcular el ancho/alto de celda en píxeles para el centro de cada celda
+      for (let iy = 0; iy < gridN; iy++) {
+        const lat = minLat + (iy + 0.5) * dLat;
+        for (let ix = 0; ix < gridN; ix++) {
+          const lng = minLng + (ix + 0.5) * dLng;
+          if (!pointInPolygon(lat, lng, hull)) continue;
+
+          const val = idw(lat, lng, sensors, 2);
+          if (val === null || isNaN(val)) continue;
+          const col = aqiToColor(val);
+
+          const center = map.latLngToLayerPoint([lat, lng]);
+          const pxX = Math.abs(map.latLngToLayerPoint([lat, lng + dLng / 2]).x - center.x) || 1;
+          const pxY = Math.abs(map.latLngToLayerPoint([lat + dLat / 2, lng]).y - center.y) || 1;
+          ctx.fillStyle = hexToRgba(col, 0.42);
+          ctx.fillRect(center.x - pxX, center.y - pxY, pxX * 2, pxY * 2);
+        }
+      }
+    }
+
+    function hexToRgba(hex, alpha) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      if (!m) return `rgba(68,68,68,${alpha})`;
+      const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+
     // --- Mapa ---
     const map = L.map('map').setView([6.244203, -75.581211], 11);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
@@ -370,7 +494,9 @@
         timeLabel.innerHTML = `<div class="date-big">${fecha}</div><div class="time-small">${hora}</div>`;
       }
       const filtered = allRows.filter(r => r.HoraFin && r.HoraFin.toISOString() === iso);
-      renderMarkers(filtered.length ? filtered : allRows);
+      const rowsToUse = filtered.length ? filtered : allRows;
+      renderMarkers(rowsToUse);
+      renderHeatLayer(rowsToUse);
     }
 
     function renderMarkers(rows) {
@@ -409,7 +535,10 @@
       playBtn.textContent = '⏸️ Pausar';
       playInterval = setInterval(() => { let v = Number(slider.value); v++; if (v > Number(slider.max)) v = 0; slider.value = v; updateTimeLabelAndMap(v); }, 900);
     });
-    resetBtn.addEventListener('click', () => { if (playInterval) { clearInterval(playInterval); playInterval = null; playBtn.textContent = '▶️ Reproducir'; } slider.value = 0; updateTimeLabelAndMap(0); });
+  resetBtn.addEventListener('click', () => { if (playInterval) { clearInterval(playInterval); playInterval = null; playBtn.textContent = '▶️ Reproducir'; } slider.value = 0; updateTimeLabelAndMap(0); });
+
+  // Redibujar heatmap al mover/zoom
+  map.on('zoomend moveend', () => { if (currentHeatRows && currentHeatRows.length) renderHeatLayer(currentHeatRows); });
 
     // --- Fetch datos JSON desde API ---
     async function fetchData() {
